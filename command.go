@@ -47,71 +47,6 @@ var (
 // complex command trees easier as they can be passed directly to the [SubCommands] option.
 type Builder func() (*Command, error)
 
-// New builds and returns a new [Command].
-//
-// The command can be customised by passing in a number of options enabling you to
-// do things like configure stderr and stdout, add or customise help or version output
-// add subcommands and run functions etc.
-//
-// Without any options passed, the default implementation returns a [Command] with no subcommands,
-// a -v/--version and a -h/--help flag, hooked up to [os.Stdin], [os.Stdout] and [os.Stderr]
-// and accepting arbitrary positional arguments from [os.Args] (with the command path stripped, equivalent to os.Args[1:]).
-//
-// Options will validate their inputs where possible and return errors which will be bubbled up through New
-// to aid debugging invalid configuration.
-func New(name string, options ...Option) (*Command, error) {
-	// This was actually a nilaway thing, indexing into os.Args without knowing the length
-	if len(os.Args) < 1 {
-		return nil, fmt.Errorf("bad arguments expected [<command> <args>...], got %v", os.Args)
-	}
-
-	cmd := &Command{
-		flags:   flag.NewSet(),
-		stdin:   os.Stdin,
-		stdout:  os.Stdout,
-		stderr:  os.Stderr,
-		rawArgs: os.Args[1:],
-		name:    name,
-		version: defaultVersion,
-		short:   defaultShort,
-	}
-
-	// Apply the options, gathering up all the validation errors
-	// to report in one go
-	var errs error
-	for _, option := range options {
-		errs = errors.Join(errs, option.apply(cmd))
-	}
-
-	// Ensure we always have at least help and version flags. Wired in
-	// directly rather than via the Flag option to skip the closure +
-	// Option interface boxing on every cli.New.
-	errs = errors.Join(
-		errs,
-		addAutoBoolFlag(cmd.flags, &cmd.helpCalled, "help", 'h', "Show help for "+name),
-		addAutoBoolFlag(cmd.flags, &cmd.versionCalled, "version", 'V', "Show version info for "+name),
-	)
-	if errs != nil {
-		return nil, errs
-	}
-
-	// Additional validation that can't be done per-option
-	// A command cannot have no subcommands and no run function, it must define one or the other
-	if cmd.run == nil && len(cmd.subcommands) == 0 {
-		return nil, fmt.Errorf(
-			"command %s has no subcommands and no run function, a command must either be runnable or have subcommands",
-			cmd.name,
-		)
-	}
-
-	// Loop through each subcommand and set this command as their immediate parent
-	for _, subcommand := range cmd.subcommands {
-		subcommand.parent = cmd
-	}
-
-	return cmd, nil
-}
-
 // addAutoBoolFlag wires the implicit --help / --version flags onto the
 // flag set without going through the Flag option.
 func addAutoBoolFlag(set *flag.Set, target *bool, name string, short rune, usage string) error {
@@ -203,6 +138,71 @@ type Command struct {
 
 	// versionCalled is whether or not the --version flag was used.
 	versionCalled bool
+}
+
+// New builds and returns a new [Command].
+//
+// The command can be customised by passing in a number of options enabling you to
+// do things like configure stderr and stdout, add or customise help or version output
+// add subcommands and run functions etc.
+//
+// Without any options passed, the default implementation returns a [Command] with no subcommands,
+// a -v/--version and a -h/--help flag, hooked up to [os.Stdin], [os.Stdout] and [os.Stderr]
+// and accepting arbitrary positional arguments from [os.Args] (with the command path stripped, equivalent to os.Args[1:]).
+//
+// Options will validate their inputs where possible and return errors which will be bubbled up through New
+// to aid debugging invalid configuration.
+func New(name string, options ...Option) (*Command, error) {
+	// This was actually a nilaway thing, indexing into os.Args without knowing the length
+	if len(os.Args) < 1 {
+		return nil, fmt.Errorf("bad arguments expected [<command> <args>...], got %v", os.Args)
+	}
+
+	cmd := &Command{
+		flags:   flag.NewSet(),
+		stdin:   os.Stdin,
+		stdout:  os.Stdout,
+		stderr:  os.Stderr,
+		rawArgs: os.Args[1:],
+		name:    name,
+		version: defaultVersion,
+		short:   defaultShort,
+	}
+
+	// Apply the options, gathering up all the validation errors
+	// to report in one go
+	var errs error
+	for _, option := range options {
+		errs = errors.Join(errs, option.apply(cmd))
+	}
+
+	// Ensure we always have at least help and version flags. Wired in
+	// directly rather than via the Flag option to skip the closure +
+	// Option interface boxing on every cli.New.
+	errs = errors.Join(
+		errs,
+		addAutoBoolFlag(cmd.flags, &cmd.helpCalled, "help", 'h', "Show help for "+name),
+		addAutoBoolFlag(cmd.flags, &cmd.versionCalled, "version", 'V', "Show version info for "+name),
+	)
+	if errs != nil {
+		return nil, errs
+	}
+
+	// Additional validation that can't be done per-option
+	// A command cannot have no subcommands and no run function, it must define one or the other
+	if cmd.run == nil && len(cmd.subcommands) == 0 {
+		return nil, fmt.Errorf(
+			"command %s has no subcommands and no run function, a command must either be runnable or have subcommands",
+			cmd.name,
+		)
+	}
+
+	// Loop through each subcommand and set this command as their immediate parent
+	for _, subcommand := range cmd.subcommands {
+		subcommand.parent = cmd
+	}
+
+	return cmd, nil
 }
 
 // example is a single usage example for a [Command].
